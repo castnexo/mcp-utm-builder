@@ -58,15 +58,16 @@ Restart the client afterwards so it picks up the new server.
 
 | Tool | What it does |
 |---|---|
-| `listar_clientes` | Lists your clients |
-| `listar_campanhas` | Lists campaigns, optionally filtered by client |
-| `listar_links` | Lists saved links, optionally filtered by campaign or kind |
-| `ver_stats` | Shows click counts for a link or a campaign |
-| `criar_cliente` | Creates a client |
-| `criar_campanha` | Creates a campaign inside a client |
-| `criar_link_utm` | Creates a tracked link with UTM parameters |
-| `criar_short_link` | Creates a short link with no UTM parameters |
-| `atualizar_link` | Changes an existing link, keeping the same short code |
+| `list_clients` | Lists your clients |
+| `list_campaigns` | Lists campaigns, optionally filtered by client |
+| `list_links` | Lists saved links, optionally filtered by campaign or kind |
+| `get_stats` | Shows click counts for a link or a campaign |
+| `create_client` | Creates a client |
+| `create_campaign` | Creates a campaign inside a client |
+| `create_utm_link` | Creates a tracked link with UTM parameters |
+| `create_short_link` | Creates a short link with no UTM parameters |
+| `update_link` | Replaces an existing UTM link, keeping the same short code |
+| `update_short_link` | Updates a short link, changing only the fields you pass |
 
 ### Things worth knowing
 
@@ -78,7 +79,7 @@ stays one row in your reports.
 `{{campaign.name}}` or `{keyword}`, is stored exactly as you wrote it. Those are literals the ad
 platform substitutes at click time, and lowercasing them would break the substitution.
 
-**`atualizar_link` REPLACES a link, it does not patch it.** Any UTM field you leave out is cleared,
+**`update_link` REPLACES a link, it does not patch it.** Any UTM field you leave out is cleared,
 and leaving out `campaign_id` unfiles the link from its campaign. Ask the assistant to list the link
 first and send every field back, changing only what should change. Links carrying custom query
 parameters that are not UTMs should be edited in the web app, because those cannot be preserved
@@ -87,6 +88,14 @@ through this tool.
 **That same tool changes a link that may already be published.** The short code stays the same, so
 anyone who already has the old link will land on the new destination. That is the point of the tool,
 and also the reason to be deliberate with it.
+
+**Short links are updated with `update_short_link`, which behaves the opposite way.** It patches:
+anything you leave out stays as it is. Use it for short links, and `update_link` for UTM links.
+
+**Listings are capped.** Every list tool returns 50 results by default, 200 at most, and says so
+when it cuts (`Showing 50 of 120 results.`). Raise it with `limit`, or narrow the filters. `get_stats`
+with neither `link_id` nor `campaign_id` covers every link in the account, so pass a filter once the
+account grows.
 
 ## What this server cannot do
 
