@@ -1,0 +1,32 @@
+name: CI
+
+# Suite na NUVEM, nao na maquina local (padrao do ecossistema, decisao do founder 2026-09-22/24).
+# Molde: app-tracker-backend/.github/workflows/ci.yml.
+#
+# Roda a cada push em QUALQUER branch. Branch que nao e `main` nao dispara deploy no Easypanel
+# (o webhook e so de `main`), entao o fluxo seguro e: push da branch -> CI verde -> merge -> deploy.
+# Nao usa secret e nao toca producao.
+on:
+  push:
+  pull_request:
+
+# Repo PRIVADO: cada execucao gasta minutos da cota do GitHub Actions. Push novo na mesma branch
+# cancela a execucao anterior, que ja nao serve para nada.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # A MESMA major do Dockerfile (node:24-alpine) e do engines do package.json.
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      # test = build + smoke.mjs (sobe o servidor MCP e exercita as tools).
+      - run: npm test
