@@ -165,6 +165,12 @@ pontos verificados:
   (checar breaking changes no fluxo de `initialize` que este servidor ainda
   não usa explicitamente, e então reexecutar
   `scripts/mcp-discover-probe.mjs` contra a nova versão para confirmar).
+- **Conferido no registro do npm em 25/09/2026 (revisão local):** o `latest`
+  é **1.30.1**, publicado em 23/09/2026, mais novo que o 1.30.0 do lockfile.
+  O tarball da 1.30.1 também **não** contém `server/discover` em `dist/esm`, e
+  `SUPPORTED_PROTOCOL_VERSIONS` segue `[LATEST_PROTOCOL_VERSION, '2025-06-18',
+  '2025-03-26', '2024-11-05', '2024-10-07']`. A conclusão acima vale até a
+  versão mais recente publicada nesta data.
 
 ## Como reexecutar
 
