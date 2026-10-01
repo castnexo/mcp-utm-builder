@@ -7,17 +7,68 @@ name: CI
 # (o webhook e so de `main`), entao o fluxo seguro e: push da branch -> CI verde -> merge -> deploy.
 # Nao usa secret e nao toca producao.
 on:
+  # Corte de desperdicio (2026-10-01, cota de 2.000 min/mes esgotada em setembro):
+  # - SEM `pull_request`: todas as branches vivem neste repo (sem fork), e o run do push ja
+  #   aparece no PR pelo SHA da cabeca. Os dois juntos rodavam a suite 2x no mesmo commit
+  #   (o concurrency nao deduplica: refs/heads/x e refs/pull/N/merge sao grupos distintos).
+  # - `paths-ignore`: commit so de markdown, spec ou doc nao muda o que a suite testa.
   push:
-  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'specs/**'
+      - 'docs/**'
 
 # Repo PRIVADO: cada execucao gasta minutos da cota do GitHub Actions. Push novo na mesma branch
 # cancela a execucao anterior, que ja nao serve para nada.
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Push na main depois de um merge repetia a suite que a branch ja aprovou. Este job pula a
+  # suite quando a ARVORE do commit da main e identica a de uma cabeca de PR que ja passou
+  # verde neste workflow (arvore igual = mesmo codigo testado; vale para merge, squash e rebase).
+  # Branch desatualizada gera arvore diferente e roda a suite: na duvida, roda. Qualquer erro
+  # aqui deixa `pular` vazio e a suite roda.
+  ja-verde:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      pular: ${{ steps.confere.outputs.pular }}
+    steps:
+      - id: confere
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          WF: ${{ github.workflow_ref }}
+        run: |
+          set -u
+          arvore=$(gh api "repos/$REPO/git/commits/$SHA" --jq .tree.sha)
+          caminho=$(echo "$WF" | sed -E 's#^[^/]+/[^/]+/##; s#@.*$##')
+          pular=false
+          for cab in $(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[].head.sha'); do
+            [ "$(gh api "repos/$REPO/git/commits/$cab" --jq .tree.sha)" = "$arvore" ] || continue
+            n=$(gh api "repos/$REPO/actions/runs?head_sha=$cab&status=success" \
+                  --jq "[.workflow_runs[] | select(.path == \"$caminho\")] | length")
+            if [ "${n:-0}" -gt 0 ]; then
+              echo "Arvore identica a cabeca $cab, que ja passou verde em $caminho. Suite pulada."
+              pular=true
+              break
+            fi
+          done
+          echo "pular=$pular" >> "$GITHUB_OUTPUT"
+
   ci:
+    needs: ja-verde
+    # ja-verde fica 'skipped' fora da main; !cancelled() deixa a suite rodar mesmo assim.
+    if: ${{ !cancelled() && needs.ja-verde.outputs.pular != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
