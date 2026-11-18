@@ -35,8 +35,8 @@ const TIMEOUT_MS = 15_000
 /**
  * Listing caps.
  *
- * The API paginates nothing: `get_stats` with no filter returns every link in the account, and
- * the list endpoints return the full table. Without a cap the whole payload lands in the agent's
+ * The list endpoints return the full table, and `get_stats` with no filter returns up to 200
+ * links. Without a cap the whole payload lands in the agent's
  * context, which costs tokens on every turn and can outlive the timeout on a large account.
  *
  * The cut is client-side and ALWAYS announced — a silent truncation would make the agent reason
@@ -145,9 +145,51 @@ function capList(data: unknown, limit: number): { data: unknown; note?: string }
   return { data }
 }
 
+/** The API's own cap on `get_stats` with no filter. */
+const API_STATS_CAP = 200
+
+interface StatsTotals {
+  total_links: number
+  total_clicks: number
+  truncated: boolean
+}
+
+/**
+ * Separates the rows of `get_stats` from what can be said about the whole account.
+ *
+ * With `totals=1` the API answers `{ rows, total_links, total_clicks, truncated }`. A backend that
+ * predates the parameter ignores it and answers a bare array, and then the only honest statement
+ * at the cap is that the list may be incomplete: adding up those rows gives a floor, not a total.
+ * The cap exists only on the unfiltered call, so a filtered list is always whole.
+ */
+function readStats(raw: unknown, filtered: boolean): { rows: unknown; totals?: StatsTotals; note?: string } {
+  if (Array.isArray(raw)) {
+    if (filtered || raw.length < API_STATS_CAP) return { rows: raw }
+    return {
+      rows: raw,
+      note: `The API returned ${raw.length} links, its maximum, so the account may have more. Do not report the sum of these rows as the account total.`,
+    }
+  }
+  const body = raw as { rows?: unknown; total_links?: unknown; total_clicks?: unknown; truncated?: unknown } | null
+  if (!Array.isArray(body?.rows)) throw new ApiError('The Castnexo API returned an unexpected response.')
+  const totalLinks = typeof body.total_links === 'number' ? body.total_links : NaN
+  const totalClicks = typeof body.total_clicks === 'number' ? body.total_clicks : NaN
+  if (!Number.isFinite(totalLinks) || !Number.isFinite(totalClicks)) return readStats(body.rows, filtered)
+
+  const totals = { total_links: totalLinks, total_clicks: totalClicks, truncated: body.truncated === true }
+  const summary = `Totals for ${totalLinks} ${totalLinks === 1 ? 'link' : 'links'}: ${totalClicks} ${totalClicks === 1 ? 'click' : 'clicks'}.`
+  return {
+    rows: body.rows,
+    totals,
+    note: totals.truncated
+      ? `${summary} The API lists only the ${body.rows.length} most-clicked links, so use these totals and do not add up the rows.`
+      : summary,
+  }
+}
+
 // ─── Tool definitions ────────────────────────────────────────────────────────
 
-const str = (description: string) => ({ type: 'string' as const, description })
+const str =(description: string) => ({ type: 'string' as const, description })
 const limitProp = {
   type: 'integer' as const,
   minimum: 1,
@@ -219,7 +261,8 @@ const TOOLS = [
     annotations: READ,
     description:
       'Show click counts. Pass link_id for one link, or campaign_id for a whole campaign. ' +
-      'With neither, it returns every link in the account, so prefer a filter on large accounts.',
+      'With neither, it covers the whole account, listing at most the 200 most-clicked links. ' +
+      'Use the totals in the result for account or campaign figures instead of adding up the rows, because the list can be cut.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -231,10 +274,11 @@ const TOOLS = [
     },
     run: (a: Record<string, string>) =>
       call('GET', '/api/utm-builder/stats', {
-        query: { link_id: a.link_id, campaign_id: a.campaign_id },
+        query: { link_id: a.link_id, campaign_id: a.campaign_id, totals: '1' },
         notFoundHint: 'Use list_links to see valid link ids.',
       }),
     list: true,
+    stats: true,
   },
   {
     name: 'create_client',
@@ -432,10 +476,21 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   try {
     const args = (request.params.arguments ?? {}) as Record<string, string>
     const raw = await tool.run(args)
-    const { data, note } = 'list' in tool && tool.list ? capList(raw, takeLimit(args)) : { data: raw, note: undefined }
+    const stats = 'stats' in tool && tool.stats ? readStats(raw, Boolean(args.link_id || args.campaign_id)) : undefined
+    const listed = stats ? stats.rows : raw
+    const { data, note: capNote } =
+      'list' in tool && tool.list ? capList(listed, takeLimit(args)) : { data: listed, note: undefined }
+    const note = [stats?.note, capNote].filter(Boolean).join(' ') || undefined
     const text = note ? `${note}\n\n${JSON.stringify(data, null, 2)}` : JSON.stringify(data, null, 2)
     // The text block stays the primary payload: not every host reads `structuredContent` yet.
-    return { content: [{ type: 'text', text }], structuredContent: { result: data, ...(note ? { note } : {}) } }
+    return {
+      content: [{ type: 'text', text }],
+      structuredContent: {
+        result: data,
+        ...(stats?.totals ? { totals: stats.totals } : {}),
+        ...(note ? { note } : {}),
+      },
+    }
   } catch (err) {
     // Only our own message is surfaced. An unexpected error is reported as a generic failure so
     // nothing from the request internals reaches the transcript.
