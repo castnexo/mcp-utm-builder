@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs'
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 const CHAVE = 'cnx_live_' + 'a1b2c3d4'.repeat(8) // 64 hex, formato valido, nunca emitida
 let recebidas = []
+let statsSemFiltro = 0
 
 // 120 clientes: acima do DEFAULT_LIMIT de 50, para exercitar o corte de verdade.
 const MUITOS_CLIENTES = Array.from({ length: 120 }, (_, i) => ({
@@ -32,6 +33,22 @@ const backend = createServer((req, res) => {
       // Poucos itens: controle negativo do corte — aqui NAO pode truncar.
       res.writeHead(200, { 'Content-Type': 'application/json' })
       return res.end(JSON.stringify([{ id: 'cm1', name: 'Campanha 1' }, { id: 'cm2', name: 'Campanha 2' }]))
+    }
+    if (req.url.startsWith('/api/utm-builder/stats') && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      const linhas = (n) => Array.from({ length: n }, (_, i) => ({ link_id: `l${i}`, clicks: '3' }))
+      // Backend antigo: ignora totals=1 e devolve a lista pura. Com filtro ela vem inteira, mesmo longa.
+      if (req.url.includes('campaign_id=antigo-longa')) return res.end(JSON.stringify(linhas(250)))
+      if (req.url.includes('campaign_id=antigo-curto')) return res.end(JSON.stringify(linhas(2)))
+      if (req.url.includes('campaign_id=sem-lista')) return res.end(JSON.stringify({ total_links: 1 }))
+      if (req.url.includes('campaign_id=inteira')) {
+        return res.end(JSON.stringify({ rows: linhas(2), total_links: 2, total_clicks: 6, truncated: false }))
+      }
+      // Sem filtro: a 1a chamada simula o backend novo, a 2a o antigo no teto, a 3a o antigo logo abaixo dele.
+      statsSemFiltro += 1
+      if (statsSemFiltro === 2) return res.end(JSON.stringify(linhas(200)))
+      if (statsSemFiltro === 3) return res.end(JSON.stringify(linhas(199)))
+      return res.end(JSON.stringify({ rows: linhas(200), total_links: 350, total_clicks: 9999, truncated: true }))
     }
     if (req.url.startsWith('/api/utm-builder/links') && req.method === 'POST') {
       res.writeHead(201, { 'Content-Type': 'application/json' })
@@ -81,6 +98,20 @@ envia({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'update_sho
 await espera(500)
 envia({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'list_campaigns', arguments: {} } })
 await espera(500)
+envia({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'get_stats', arguments: {} } })
+await espera(300)
+envia({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'get_stats', arguments: { campaign_id: 'inteira' } } })
+await espera(300)
+envia({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'get_stats', arguments: { limit: 200 } } })
+await espera(300)
+envia({ jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'get_stats', arguments: { campaign_id: 'antigo-longa', limit: 200 } } })
+await espera(300)
+envia({ jsonrpc: '2.0', id: 13, method: 'tools/call', params: { name: 'get_stats', arguments: { limit: 200 } } })
+await espera(300)
+envia({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'get_stats', arguments: { campaign_id: 'antigo-curto' } } })
+await espera(300)
+envia({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'get_stats', arguments: { campaign_id: 'sem-lista' } } })
+await espera(300)
 
 proc.kill()
 backend.close()
@@ -151,6 +182,28 @@ checa('o corte foi ANUNCIADO ao agente', texto3.includes('Showing 50 of 120'))
 const texto6 = porId(6)?.result?.content?.[0]?.text ?? ''
 checa('lista pequena NAO e cortada', (porId(6)?.result?.structuredContent?.result ?? []).length === 2)
 checa('lista pequena NAO ganha aviso de corte', !texto6.includes('Showing'))
+
+console.log('\n--- get_stats: total da conta, nunca a soma da pagina ---')
+const r7 = porId(7)?.result ?? {}
+const t7 = r7.content?.[0]?.text ?? ''
+checa('get_stats pede totals=1', recebidas.some((r) => r.url === '/api/utm-builder/stats?totals=1'))
+checa('as linhas continuam em result, como lista', Array.isArray(r7.structuredContent?.result) && r7.structuredContent.result.length === 50)
+checa('totals estruturado traz a conta inteira', r7.structuredContent?.totals?.total_clicks === 9999 && r7.structuredContent?.totals?.total_links === 350 && r7.structuredContent?.totals?.truncated === true)
+checa('o texto traz o total da conta', t7.includes('Totals for 350 links: 9999 clicks.'))
+checa('o texto avisa para nao somar as linhas', t7.includes('do not add up the rows'))
+checa('o corte local continua anunciado', t7.includes('Showing 50 of 200'))
+const r8 = porId(8)?.result ?? {}
+const t8 = r8.content?.[0]?.text ?? ''
+checa('lista inteira traz o total sem falar em corte', t8.includes('Totals for 2 links: 6 clicks.') && !t8.includes('do not add up') && r8.structuredContent?.totals?.truncated === false)
+const r9 = porId(9)?.result ?? {}
+const t9 = r9.content?.[0]?.text ?? ''
+checa('backend antigo no teto: avisa que a soma nao e o total', t9.includes('Do not report the sum of these rows'))
+checa('backend antigo no teto: nao inventa totals', r9.structuredContent?.totals === undefined && r9.structuredContent?.result?.length === 200)
+const r10 = porId(10)?.result ?? {}
+checa('backend antigo com lista curta: sem aviso e sem totals', !(r10.content?.[0]?.text ?? '').includes('Do not report') && r10.structuredContent?.totals === undefined && r10.structuredContent?.result?.length === 2)
+checa('backend antigo com filtro: lista longa e inteira, sem aviso de teto', !(porId(12)?.result?.content?.[0]?.text ?? '').includes('Do not report') && porId(12)?.result?.structuredContent?.result?.length === 200)
+checa('backend antigo sem filtro abaixo do teto: sem aviso', !(porId(13)?.result?.content?.[0]?.text ?? '').includes('Do not report') && porId(13)?.result?.structuredContent?.result?.length === 199)
+checa('resposta sem lista vira erro', porId(11)?.result?.isError === true)
 
 console.log('\n--- a chave nao vaza ---')
 const textoAgente = JSON.stringify(msgs)

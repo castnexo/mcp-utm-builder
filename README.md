@@ -94,8 +94,9 @@ anything you leave out stays as it is. Use it for short links, and `update_link`
 
 **Listings are capped.** Every list tool returns 50 results by default, 200 at most, and says so
 when it cuts (`Showing 50 of 120 results.`). Raise it with `limit`, or narrow the filters. `get_stats`
-with neither `link_id` nor `campaign_id` covers every link in the account, so pass a filter once the
-account grows.
+with neither `link_id` nor `campaign_id` lists at most the 200 most-clicked links, and its result
+carries the link and click totals for the whole account. Use those totals instead of adding up the
+rows.
 
 ## What this server cannot do
 
