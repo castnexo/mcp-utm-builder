@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.castnexo/mcp-utm-builder",
+  "title": "Castnexo UTM Builder",
+  "description": "Create and organize UTM links, short links, clients and campaigns in Castnexo UTM Builder.",
+  "repository": {
+    "url": "https://github.com/castnexo/mcp-utm-builder",
+    "source": "github"
+  },
+  "version": "0.1.2",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@castnexo/mcp-utm-builder",
+      "version": "0.1.2",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
