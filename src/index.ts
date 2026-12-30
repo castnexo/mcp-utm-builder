@@ -415,8 +415,8 @@ const TOOLS = [
   {
     name: 'update_short_link',
     title: 'Update short link',
-    // Esta é PATCH de verdade: o backend só toca as colunas que vierem no body
-    // (`utmBuilderLinks.ts:417`). Por isso NÃO leva `destructiveHint` — ao contrário de
+    // Esta é PATCH de verdade: o backend só toca as colunas que vierem no body.
+    // Por isso NÃO leva `destructiveHint` — ao contrário de
     // `update_link`, omitir um campo aqui não apaga nada.
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     description:
@@ -449,7 +449,7 @@ const server = new Server({ name: pkg.name, version: pkg.version }, { capabiliti
 // 🔒 Este map é a fronteira real do que o host enxerga. Enquanto ele listava só
 // `{name, description, inputSchema}`, qualquer campo novo em TOOLS — `annotations` inclusive —
 // existia no código e NUNCA chegava ao cliente. Um teste sobre a constante passaria com o defeito
-// de pé: a asserção tem de ser sobre a resposta de `tools/list`. Ver review-task12.md B1.
+// de pé: a asserção tem de ser sobre a resposta de `tools/list`.
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({
     name,
