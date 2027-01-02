@@ -1,6 +1,7 @@
 {
   "name": "@castnexo/mcp-utm-builder",
-  "version": "0.1.1",
+  "version": "0.1.2",
+  "mcpName": "com.castnexo/mcp-utm-builder",
   "description": "MCP server for Castnexo UTM Builder: create and organize UTM links, short links, clients and campaigns from an AI agent.",
   "license": "MIT",
   "type": "module",
